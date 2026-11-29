@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f6b6f">
+<title>Property & Auto Tracker</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Property &amp; Auto Tracker</h1>
+    <p class="sub">Property tax, home insurance, car insurance, leases and registrations in one place.</p></div>
+    <button class="btn small" id="settings-btn" type="button" aria-label="Settings">⚙ Settings</button>
+  </header>
+
+  <section class="matrix-card" aria-labelledby="matrix-title">
+    <div class="matrix-top">
+      <h2 id="matrix-title">Payment status</h2>
+      <div class="legend" aria-hidden="true">
+        <span><i class="dot ok">✓</i>Paid</span>
+        <span><i class="dot warn">!</i>Due in 90 days (car 45)</span>
+        <span><i class="dot bad">!</i>Due in under 10 days</span>
+        <span><i class="dot unk">?</i>Not confirmed</span>
+        <span><i class="dot miss">+</i>No record</span>
+      </div>
+    </div>
+    <div class="matrix-scroll" id="matrix"><div class="missing" style="padding:12px">Loading…</div></div>
+  </section>
+
+  <div class="summary" aria-live="polite">
+    <div class="stat bad"><div class="label">Overdue</div><div class="value" id="s-overdue">–</div></div>
+    <div class="stat warn"><div class="label" id="s-soon-label">Due next 90 days</div><div class="value" id="s-soon">–</div></div>
+    <div class="stat"><div class="label">Yearly total · everything</div><div class="value" id="s-year">–</div><div class="stat-sub num" id="s-year-sub"></div></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="invest" aria-selected="true" id="tab-invest">Investment properties</button>
+    <button class="tab" role="tab" data-tab="myhome" aria-selected="false" id="tab-myhome">My home</button>
+    <button class="tab" role="tab" data-tab="car" aria-selected="false" id="tab-car">Car</button>
+  </div>
+
+  <div id="notice" class="notice" hidden></div>
+  <main id="main">
+    <div class="empty"><strong>Loading your properties and vehicles…</strong>Bills you add or scan will show up here, sorted by due date.</div>
+  </main>
+</div>
+
+<div class="fab">
+  <button class="btn" id="add-btn" type="button">+ Add</button>
+  <button class="btn primary" id="scan-btn" type="button" hidden>Scan a bill</button>
+</div>
+<input type="file" id="file-in" accept="image/*" hidden>
+
+<dialog id="dlg"><div class="dlg" id="dlg-inner"></div></dialog>
+<script type="module" src="/src/app.js"></script>
+</body>
+</html>
