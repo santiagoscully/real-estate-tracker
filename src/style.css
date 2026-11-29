@@ -211,3 +211,11 @@ body.signed-out .matrix-card, body.signed-out .summary, body.signed-out .tabs, b
   .mspan-text { font-size: 0.75rem; }
   .matrix-top { padding: 0 12px 10px; }
 }
+.plan { display: grid; gap: 6px; }
+.plan:empty { display: none; }
+.plan-row { display: grid; grid-template-columns: 18px minmax(0, 1.3fr) minmax(0, 1fr) 52px; gap: 6px; align-items: center; }
+.plan-head span { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+.plan input { font: inherit; font-size: 0.88rem; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); width: 100%; min-width: 0; }
+.plan input:disabled { opacity: 0.6; }
+.plan-n { font-weight: 700; color: var(--muted); text-align: center; }
+.plan-s { font-size: 0.75rem; font-weight: 600; color: var(--ok); }

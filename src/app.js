@@ -98,6 +98,12 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
     if (b.lastPaid) return { cls: "ok", state: "paid", text: "Paid", days: n };
     return { cls: "muted", state: "later", text: `Due in ${n} days`, days: n };
   }
+  // ---------- payment plans: a premium paid in 2–4 installments ----------
+  // b.installments = [{ due: "YYYY-MM-DD", amount, paidOn? }]; b.nextDue always tracks the next unpaid one.
+  const planOf = (b) => Array.isArray(b.installments) && b.installments.length > 1 ? b.installments : null;
+  function nextInst(b) { const p = planOf(b); if (!p) return null; const i = p.findIndex(x => !x.paidOn); return i < 0 ? null : { i, n: p.length, ...p[i] }; }
+  const dueAmount = (b) => { const x = nextInst(b); return x && x.amount != null ? x.amount : b.amount; };
+  const planLabel = (b) => { const x = nextInst(b); return x ? `payment ${x.i + 1} of ${x.n}` : ""; };
   function yearly(b) { const m = FREQ_MONTHS[b.frequency]; const a = Number(b.amount); return m && a ? a * (12 / m) : 0; }
   function toast(msg) { const t = el("div", { class: "toast", role: "status", text: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
   function notice(msg) { const n = $("#notice"); n.textContent = msg || ""; n.hidden = !msg; }
@@ -113,7 +119,7 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
     for (const b of tabBills()) {
       const st = status(b);
       if (st.state === "overdue") overdue++;
-      else if (st.state === "soon") { soonCount++; soonSum += Number(b.amount) || 0; }
+      else if (st.state === "soon") { soonCount++; soonSum += Number(dueAmount(b)) || 0; }
     }
     $("#s-soon-label").textContent = tab === "invest" ? "Due next 90 days" : "Coming up";
     $("#s-overdue").textContent = String(overdue);
@@ -143,7 +149,7 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
         el("div", { class: "meta", text: metaBits.join(" · ") })
       ),
       el("div", { class: "right" },
-        el("span", { class: "amt", text: money(b.amount) }),
+        el("span", { class: "amt", text: money(dueAmount(b)) + (nextInst(b) ? " · " + planLabel(b) : "") }),
         el("span", { class: "chip " + st.cls, text: st.text }),
         paidBtn
       )
@@ -202,10 +208,11 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
     let detail;
     if (st.auto) detail = `${money(b.amount)} autopay · next ${due ? fmtDate(due) : "date not set"}` + (b.category === "lease" ? (b.periodEnd ? ` · lease ends ${fmtDate(parseDate(b.periodEnd))}` : " · lease end date not set") : "");
     else if (st.renewal) detail = `${money(b.amount)}/mo · renews ${fmtDate(due)}`;
-    else if (st.state === "paid") detail = (b.lastPaid ? `Paid ${fmtDate(parseDate(b.lastPaid))}` : "Paid") + (due ? ` · next due ${fmtDate(due)}` : "");
+    else if (st.state === "paid" && nextInst(b) && nextInst(b).i > 0) detail = `Paid ${nextInst(b).i} of ${nextInst(b).n} · next ${money(dueAmount(b))} due ${fmtDate(due)}`;
+    else if (st.state === "paid") detail = (b.lastPaid ? `Paid ${fmtDate(parseDate(b.lastPaid))}` : "Paid") + (due ? ` · next due ${fmtDate(due)}` : "") + (planOf(b) ? ` · ${planOf(b).length} payments` : "");
     else if (st.leaseEnd) detail = `${money(b.amount)}/mo autopay · lease ends ${fmtDate(due)} (${st.text.toLowerCase()})`;
-    else if (st.state === "soon" || st.state === "overdue") detail = `${money(b.amount)} due ${fmtDate(due)} · ${st.text.toLowerCase()}`;
-    else if (st.state === "later") detail = `${money(b.amount)} due ${fmtDate(due)}`;
+    else if (st.state === "soon" || st.state === "overdue") detail = `${money(dueAmount(b))} due ${fmtDate(due)}${nextInst(b) ? " (" + planLabel(b) + ")" : ""} · ${st.text.toLowerCase()}`;
+    else if (st.state === "later") detail = `${money(dueAmount(b))} due ${fmtDate(due)}${nextInst(b) ? " (" + planLabel(b) + ")" : ""}`;
     else detail = b.lastPaid ? `Last paid ${fmtDate(parseDate(b.lastPaid))}` : "Add a due date";
     const label = CAT_LABEL[b.category] + (b.provider ? ` · ${b.provider}` : "") + (isSharedFor(h, b) ? ` · same bill as ${holdingLabel(holdings.find(x => x.id === b.holdingId))}` : "");
     return el("div", { class: "tile " + cls },
@@ -301,7 +308,7 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
     });
     const bannerText = {
       overdue: "Overdue: " + hs.items.filter(i => i.st.state === "overdue").map(i => CAT_LABEL[i.b.category]).join(", "),
-      soon: "Due in the next 90 days: " + hs.items.filter(i => i.st.state === "soon").map(i => `${CAT_LABEL[i.b.category]} ${money(i.b.amount)}`).join(", "),
+      soon: "Due in the next 90 days: " + hs.items.filter(i => i.st.state === "soon").map(i => `${CAT_LABEL[i.b.category]} ${money(dueAmount(i.b))}`).join(", "),
       missing: "Missing: " + hs.missing.map(s => s.label).join(", "),
       nodate: "Some bills have no due date",
       later: "Nothing due in the next 90 days",
@@ -530,6 +537,32 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
     const fDue = input("f-due", b.nextDue, { type: "date" });
     const fEnd = input("f-end", b.periodEnd, { type: "date" });
     const fNotes = el("textarea", { id: "f-notes" }); fNotes.value = b.notes || "";
+    // Payment plan: the amount above is the full premium; split it into installments.
+    let planRows = (planOf(b) || []).map(x => ({ ...x }));
+    const fPlan = select("f-plan", [["1", "Pay in full"], ["2", "2 payments"], ["3", "3 payments"], ["4", "4 payments"]], String(planRows.length || 1));
+    const planBox = el("div", { class: "plan" });
+    function defaultPlan(n) {
+      const total = Number(fAmt.value) || 0, start = parseDate(fDue.value) || today();
+      const term = FREQ_MONTHS[fFreq.value] || 12, step = Math.max(1, Math.floor(term / n));
+      const each = Math.floor(total / n * 100) / 100;
+      return Array.from({ length: n }, (_, k) => ({ due: iso(addMonths(start, k * step)), amount: k === n - 1 ? Math.round((total - each * (n - 1)) * 100) / 100 : each }));
+    }
+    function drawPlan() {
+      const n = Number(fPlan.value);
+      fDue.disabled = n > 1;
+      if (n <= 1) { planRows = []; planBox.replaceChildren(); return; }
+      if (planRows.length !== n) planRows = defaultPlan(n);
+      planBox.replaceChildren(
+        el("div", { class: "plan-row plan-head" }, el("span"), el("span", { text: "Due" }), el("span", { text: "Amount" }), el("span")),
+        ...planRows.map((r, k) => el("div", { class: "plan-row" },
+          el("span", { class: "plan-n", text: String(k + 1) }),
+          input(`f-pd-${k}`, r.due, { type: "date", "aria-label": `Payment ${k + 1} due date`, disabled: !!r.paidOn, onchange: (e) => { r.due = e.target.value || null; } }),
+          input(`f-pa-${k}`, r.amount, { type: "number", step: "0.01", min: "0", inputmode: "decimal", "aria-label": `Payment ${k + 1} amount`, disabled: !!r.paidOn, onchange: (e) => { r.amount = e.target.value === "" ? null : Number(e.target.value); } }),
+          el("span", { class: "plan-s", text: r.paidOn ? "✓ Paid" : "" }))),
+        el("div", { class: "missing", text: "Filled in evenly to start. Change the dates and amounts to match your plan." }));
+    }
+    fPlan.addEventListener("change", () => { planRows = []; drawPlan(); });
+    drawPlan();
 
     const body = [];
     if (opts.aiNote) body.push(el("div", { class: "ai-note", text: opts.aiNote }));
@@ -545,6 +578,7 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
       el("div", { class: "two" }, field("Type", fCat), field("Paid to", fProv)),
       el("div", { class: "two" }, field("Amount (USD)", fAmt), field("How often", fFreq)),
       el("div", { class: "two" }, field("Next due date", fDue), field(kindOf() === "vehicle" && fCat.value === "lease" ? "Lease ends" : "Ends (policy, registration or lease)", fEnd)),
+      field("Payment plan", fPlan), planBox,
       field("Policy or account #", fAcct),
       field("Notes", fNotes));
     if (b.history && b.history.length) {
@@ -567,6 +601,9 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
           photoId: b.photoId || opts.photoId || null, lastPaid: b.lastPaid || null, history: b.history || [],
           updatedAt: new Date().toISOString()
         };
+        const inst = Number(fPlan.value) > 1 ? planRows.map(r => ({ due: r.due || null, amount: r.amount ?? null, ...(r.paidOn ? { paidOn: r.paidOn } : {}) })) : null;
+        data.installments = inst;
+        if (inst) { const nx = inst.find(x => !x.paidOn); if (nx && nx.due) data.nextDue = nx.due; }
         if (opts.photoPromise && !data.photoId) { try { const up = await opts.photoPromise; if (up) data.photoId = up.id; } catch (e) {} }
         const ref = isNew ? db.collection("bills").doc() : db.doc("bills/" + b.id);
         await ref.set(data);
@@ -638,28 +675,49 @@ import { db, mode, currentUser, signIn, signOut, sendReset, setPassword, onPassw
 
   function markPaid(b) {
     const h = holdings.find(x => x.id === b.holdingId);
+    const inst = nextInst(b);
     const fDate = input("p-date", iso(today()), { type: "date" });
-    const fAmt = input("p-amt", b.amount ?? "", { type: "number", step: "0.01", min: "0", inputmode: "decimal" });
+    const fAmt = input("p-amt", dueAmount(b) ?? "", { type: "number", step: "0.01", min: "0", inputmode: "decimal" });
     const fNote = input("p-note", "", { placeholder: "Optional, e.g. paid by check #1042" });
     const months = FREQ_MONTHS[b.frequency];
     const save = el("button", { class: "btn primary", type: "button", text: "Save payment", onclick: async () => {
       save.disabled = true;
-      let next = b.nextDue;
-      const d = parseDate(b.nextDue);
-      if (months && d) { let n = addMonths(d, months); while (daysUntil(n) < -months * 31) n = addMonths(n, months); next = iso(n); }
       const paidOn = fDate.value || iso(today());
-      const entry = { paidOn, forDue: b.nextDue || null, amount: fAmt.value === "" ? null : Number(fAmt.value) };
-      if (fNote.value.trim()) entry.note = fNote.value.trim().slice(0, 120);
-      const history = [entry, ...(b.history || [])].slice(0, 36);
+      const patch = { lastPaid: paidOn, updatedAt: new Date().toISOString() };
+      let forDue = b.nextDue || null, msg;
+      if (inst) {
+        forDue = inst.due || forDue;
+        let plan = planOf(b).map((x, k) => k === inst.i ? { ...x, paidOn } : x);
+        let nx = plan.find(x => !x.paidOn);
+        if (!nx) { // the whole term is paid: the same plan repeats next term
+          const shift = months || 12;
+          plan = plan.map(x => ({ due: x.due ? iso(addMonths(parseDate(x.due), shift)) : null, amount: x.amount }));
+          nx = plan[0];
+        }
+        patch.installments = plan; patch.nextDue = nx.due || b.nextDue || null;
+        msg = `Payment ${inst.i + 1} of ${inst.n} saved.` + (patch.nextDue ? ` Next due ${fmtDate(parseDate(patch.nextDue))}` : "");
+      } else {
+        let next = b.nextDue;
+        const d = parseDate(b.nextDue);
+        if (months && d) { let n = addMonths(d, months); while (daysUntil(n) < -months * 31) n = addMonths(n, months); next = iso(n); }
+        patch.nextDue = next;
+        msg = months && next ? `Payment saved. Next due ${fmtDate(parseDate(next))}` : "Payment saved";
+      }
+      const entry = { paidOn, forDue, amount: fAmt.value === "" ? null : Number(fAmt.value) };
+      const note = [inst ? `Payment ${inst.i + 1} of ${inst.n}` : "", fNote.value.trim()].filter(Boolean).join(" · ");
+      if (note) entry.note = note.slice(0, 120);
+      patch.history = [entry, ...(b.history || [])].slice(0, 36);
       try {
-        await db.doc("bills/" + b.id).update({ lastPaid: paidOn, nextDue: next, history, updatedAt: new Date().toISOString() });
-        dlg.close(); toast(months ? `Payment saved. Next due ${fmtDate(parseDate(next))}` : "Payment saved");
+        await db.doc("bills/" + b.id).update(patch);
+        dlg.close(); toast(msg);
       } catch (e) { save.disabled = false; toast("Couldn't save. Try again."); }
     } });
+    const forText = inst ? `This is payment ${inst.i + 1} of ${inst.n}` + (inst.due ? `, due ${fmtDate(parseDate(inst.due))}.` : ".")
+      : b.nextDue ? `This payment is for ${fmtDate(parseDate(b.nextDue))}.` + (months ? " The next due date moves forward automatically." : "") : null;
     openDialog(`${CAT_LABEL[b.category] || "Bill"} · ${holdingLabel(h)}`, [
       el("div", { class: "two" }, field("Paid on", fDate), field("Amount paid (USD)", fAmt)),
       field("Note", fNote),
-      b.nextDue ? el("div", { class: "missing", text: `This payment is for ${fmtDate(parseDate(b.nextDue))}.` + (months ? " The next due date moves forward automatically." : "") }) : null
+      forText ? el("div", { class: "missing", text: forText }) : null
     ], [el("span"), el("div", { class: "grp" }, el("button", { class: "btn", type: "button", text: "Cancel", onclick: () => dlg.close() }), save)]);
   }
 
@@ -698,6 +756,7 @@ Today is ${iso(today())}. Extract the details and reply with ONLY one JSON objec
  "frequency": one of "monthly","quarterly","semiannual","annual","once",
  "next_due_date": "YYYY-MM-DD" or null — the next payment deadline on or after today if shown,
  "period_end": "YYYY-MM-DD" or null — policy expiration or registration expiration,
+ "installments": if a payment plan or installment schedule is shown (2, 3 or 4 payments), every payment for this term in order as [{"due_date": "YYYY-MM-DD", "amount": number}], including ones already paid; otherwise null. When there is a plan, "amount" is still the full premium for the term,
  "notes": short notes worth keeping (discount deadlines, installment schedule, coverage limits, deductible), max 200 characters,
  "readable": true if this was a readable bill/document, false otherwise
 }`;
@@ -737,8 +796,20 @@ Today is ${iso(today())}. Extract the details and reply with ONLY one JSON objec
     const draft = {
       holdingId: hid, category: cat, provider: str(r.provider).slice(0, 120), account: str(r.account).slice(0, 80),
       amount: isFinite(amt) && amt > 0 ? Math.round(amt * 100) / 100 : "", frequency: FREQ_MONTHS[r.frequency] !== undefined ? r.frequency : "annual",
-      nextDue: dateOk(r.next_due_date), periodEnd: dateOk(r.period_end), notes: str(r.notes).slice(0, 300)
+      nextDue: dateOk(r.next_due_date), periodEnd: dateOk(r.period_end), notes: str(r.notes).slice(0, 300),
+      installments: Array.isArray(r.installments) && r.installments.length > 1
+        ? r.installments.slice(0, 4).map(x => { const a = Number(x && x.amount); return { due: dateOk(x && x.due_date), amount: isFinite(a) && a > 0 ? Math.round(a * 100) / 100 : null }; }) : null
     };
+    if (draft.installments && !draft.amount) draft.amount = Math.round(draft.installments.reduce((t, x) => t + (x.amount || 0), 0) * 100) / 100 || "";
+    // A photo of something already tracked (e.g. the payment plan for a policy) updates that bill instead of adding a new one.
+    const existing = hid && !newHolding ? bills.find(x => x.holdingId === hid && x.category === cat && (!draft.account || !x.account || x.account === draft.account)) : null;
+    if (existing && r.readable !== false) {
+      const merged = { ...existing };
+      for (const [k, v] of Object.entries(draft)) if (v !== "" && v != null && k !== "holdingId") merged[k] = v;
+      if (draft.installments) merged.installments = draft.installments.map(x => { const old = (existing.installments || []).find(o => o.due === x.due); return old && old.paidOn ? { ...x, paidOn: old.paidOn } : x; });
+      openBill(merged, { aiNote: `This matches your ${CAT_LABEL[cat]} for ${holdingLabel(holdings.find(h => h.id === hid))}, so I filled it into that bill instead of adding a new one. Check the changes, then save.` + (draft.installments ? " Mark any installments you've already paid after saving." : ""), previewUrl, photoPromise });
+      return;
+    }
     const note = r.readable === false ? "This didn't look like a bill I recognize. Fill in what you can."
       : "I read this from your photo. Check the amount and dates, then save." + (newHolding ? ` It looks like a ${newHolding.kind} you haven't added yet, so I'll create it when you save.` : "");
     openBill(draft, { aiNote: note, previewUrl, photoPromise, newHolding });
